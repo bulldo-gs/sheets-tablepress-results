@@ -1,0 +1,34 @@
+{
+  "$schema": "https://playground.wordpress.net/blueprint-schema.json",
+  "preferredVersions": {
+    "php": "8.3",
+    "wp": "7.1.5"
+  },
+  "landingPage": "/",
+  "login": true,
+  "steps": [
+    {
+      "step": "installPlugin",
+      "pluginData": {
+        "resource": "url",
+        "url": "https://downloads.wordpress.org/plugin/tablepress.3.5.zip"
+      },
+      "options": {
+        "activate": true
+      }
+    },
+    {
+      "step": "writeFile",
+      "path": "/tmp/round-one.csv",
+      "data": "Result ID,Team,Points\nR-101,Juniper,12\nR-102,Indigo,9\nR-103,Willow,7\n"
+    },
+    {
+      "step": "runPHP",
+      "code": "<?php\nrequire_once '/wordpress/wp-load.php';\nrequire_once ABSPATH . 'wp-admin/includes/file.php';\n$editor = get_user_by( 'login', 'admin' );\nwp_set_current_user( $editor->ID );\n$importer = TablePress::load_class( 'TablePress_Import', 'class-import.php', 'classes' );\n$round_one = file_get_contents( '/tmp/round-one.csv' );\n$result = $importer->run( array(\n    'source' => 'form-field', 'form-field' => $round_one, 'type' => 'add',\n    'existing_table' => '', 'legacy_import' => false,\n) );\nif ( is_wp_error( $result ) || empty( $result['tables'][0]['id'] ) ) {\n    throw new RuntimeException( 'TablePress could not import the opening round.' );\n}\n$id = $result['tables'][0]['id'];\n$table = TablePress::$model_table->load( $id, true, true );\n$table['name'] = 'Harbor Hall results';\n$table['options']['use_datatables'] = false;\nTablePress::$model_table->save( $table );\n\n$page = wp_insert_post( array(\n    'post_type' => 'page', 'post_status' => 'publish', 'post_title' => 'Harbor Hall results',\n    'post_name' => 'harbor-hall-results', 'post_content' => '[table id=' . $id . ' /]',\n), true );\nif ( is_wp_error( $page ) ) {\n    throw new RuntimeException( 'WordPress could not create the results page.' );\n}\nupdate_option( 'show_on_front', 'page' );\nupdate_option( 'page_on_front', $page );\n\n// The reader edition stages the same page first, then replaces only its data.\nif ( file_exists( '/tmp/official-register.csv' ) ) {\n    $final = $importer->run( array(\n        'source' => 'form-field', 'form-field' => file_get_contents( '/tmp/official-register.csv' ),\n        'type' => 'replace', 'existing_table' => $id, 'legacy_import' => false,\n    ) );\n    if ( is_wp_error( $final ) || empty( $final['tables'][0]['id'] ) || (string) $final['tables'][0]['id'] !== (string) $id ) {\n        throw new RuntimeException( 'TablePress could not replace the original results table.' );\n    }\n}\n"
+    }
+  ],
+  "meta": {
+    "title": "Publish Harbor Hall results through two editions",
+    "author": "bulldo.gs"
+  }
+}
